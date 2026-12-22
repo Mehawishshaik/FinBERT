@@ -29,6 +29,7 @@ US = Exchange("America/New_York", time(16, 0))
 INDIA = Exchange("Asia/Kolkata", time(15, 30))
 EXCHANGES = {"": US, "NS": INDIA, "BO": INDIA}  # by ticker suffix: RELIANCE.NS -> NS
 DEFAULT_CLOSE = time(16, 0)  # for exchanges not listed here
+CLOSE_BUFFER_MINUTES = 15    # wait after the close before trusting the day's price
 
 # Sentiment
 FINBERT_MODEL = "ProsusAI/finbert"

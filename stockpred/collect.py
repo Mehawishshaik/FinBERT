@@ -11,7 +11,7 @@ import pandas as pd
 import requests
 import yfinance as yf
 
-from .config import DEFAULT_CLOSE, EXCHANGES, NEWS_WINDOW_DAYS, Exchange
+from .config import CLOSE_BUFFER_MINUTES, DEFAULT_CLOSE, EXCHANGES, NEWS_WINDOW_DAYS, Exchange
 
 log = logging.getLogger(__name__)
 
@@ -35,14 +35,29 @@ def exchange_for(ticker: str) -> Exchange:
     return Exchange(timezone, DEFAULT_CLOSE)
 
 
-def fetch_prices(ticker: str, start: date, end: date) -> pd.DataFrame:
-    """Daily OHLCV (split/dividend adjusted), indexed by trading date."""
+def fetch_prices(ticker: str, start: date, end: date, now: pd.Timestamp | None = None) -> pd.DataFrame:
+    """Daily OHLCV (split/dividend adjusted) of finished trading days, indexed by date.
+
+    `now` is the current time, which tests can set.
+    """
     prices = yf.Ticker(ticker).history(start=start, end=end + timedelta(days=1), auto_adjust=True)
     if prices.empty:
         raise ValueError(f"No price data found for ticker {ticker!r}")
     prices.index = prices.index.tz_localize(None).normalize()
     prices.index.name = "date"
-    return prices[["Open", "High", "Low", "Close", "Volume"]].dropna()
+    prices = prices[["Open", "High", "Low", "Close", "Volume"]].dropna()
+    return drop_unfinished_day(prices, exchange_for(ticker), now or pd.Timestamp.now(tz="UTC"))
+
+
+def drop_unfinished_day(prices: pd.DataFrame, exchange: Exchange, now: pd.Timestamp) -> pd.DataFrame:
+    """Remove today's row until the exchange has closed: until then its close is only the latest price."""
+    now = now.tz_convert(exchange.timezone)
+    today = pd.Timestamp(now.date())
+    final_at = pd.Timestamp.combine(now.date(), exchange.close) + pd.Timedelta(minutes=CLOSE_BUFFER_MINUTES)
+    if today in prices.index and now.tz_localize(None) < final_at:
+        log.info("Leaving out %s: that trading day has not finished", today.date())
+        return prices.drop(today)
+    return prices
 
 
 def fetch_intraday(ticker: str) -> pd.DataFrame:

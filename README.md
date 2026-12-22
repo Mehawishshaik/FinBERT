@@ -77,6 +77,8 @@ the next model run includes them.
 - **No look-ahead.** A headline published after the exchange's close (4 pm New York for US stocks,
   3:30 pm IST for NSE and BSE), or on a non-trading day, counts toward the next trading session. Scalers are fitted on training data only. The split is
   chronological. Tuning uses the validation split, never the test split.
+- **Finished days only.** While the exchange is open, and for 15 minutes after it closes, today's price is
+  left out, so forecasts always start from a real close.
 - **Return-based target.** Models predict the next day's log return, which is converted back to a
   price (`close_today × e^return`). Metrics are reported on that price. Price features are expressed as
   returns and ratios (for example close vs SMA). This keeps the inputs on a stable scale even when a

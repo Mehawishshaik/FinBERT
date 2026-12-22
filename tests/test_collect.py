@@ -52,3 +52,22 @@ def test_index_in_a_known_time_zone_uses_that_exchanges_close(yahoo):
 def test_exchange_without_a_time_zone_is_an_error(yahoo):
     with pytest.raises(ValueError, match="time zone"):
         collect.exchange_for("VOD.L")
+
+
+@pytest.mark.parametrize(
+    ("ticker", "now", "last_day"),
+    [
+        ("AAPL", "2026-11-04 11:00-05:00", "2026-11-03"),  # market open
+        ("AAPL", "2026-11-04 16:10-05:00", "2026-11-03"),  # closed, but inside the buffer
+        ("AAPL", "2026-11-04 16:15-05:00", "2026-11-04"),  # closed
+        ("AAPL", "2026-11-05 08:00-05:00", "2026-11-04"),  # next morning, before the open
+        ("RELIANCE.NS", "2026-11-04 15:00+05:30", "2026-11-03"),
+        ("RELIANCE.NS", "2026-11-04 15:45+05:30", "2026-11-04"),
+        ("AAPL", "2026-11-05 01:00+05:30", "2026-11-03"),  # already the 5th in India, but New York is still trading
+    ],
+)
+def test_todays_price_is_used_only_after_the_close(yahoo, ticker, now, last_day):
+    days = pd.DatetimeIndex(["2026-11-02", "2026-11-03", "2026-11-04"], tz="UTC")
+    yahoo.prices = pd.DataFrame({c: [1.0, 2.0, 3.0] for c in ["Open", "High", "Low", "Close", "Volume"]}, index=days)
+    prices = collect.fetch_prices(ticker, date(2026, 11, 2), date(2026, 11, 4), now=pd.Timestamp(now))
+    assert prices.index[-1] == pd.Timestamp(last_day)
