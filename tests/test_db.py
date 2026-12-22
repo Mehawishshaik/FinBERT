@@ -48,3 +48,9 @@ def test_current_database_keeps_its_data(caplog):
     db.save_prices("T", prices)
     assert len(db.load_prices("T", SINCE)) == 1
     assert not caplog.text
+
+
+def test_same_article_with_and_without_a_time_is_one_headline():
+    # 7 pm on 3 Nov in California is already 4 Nov in UTC
+    assert ingest.store_headlines("T", "q", found(("Wed, 04 Nov 2026 03:00:00 GMT", "Apple stock falls"))) == 1
+    assert ingest.store_headlines("T", "q", found(("Tue, 03 Nov 2026 08:00:00 GMT", "Apple stock falls"))) == 0

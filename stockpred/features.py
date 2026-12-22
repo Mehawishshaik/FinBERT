@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from .config import MARKET_FEATURES, SENTIMENT_FEATURES, TARGET, Exchange
+from .config import MARKET_FEATURES, NEWS_TIMEZONE, SENTIMENT_FEATURES, TARGET, Exchange
 
 
 def technical_indicators(prices: pd.DataFrame) -> pd.DataFrame:
@@ -42,7 +42,7 @@ def daily_sentiment(news: pd.DataFrame, trading_days: pd.DatetimeIndex, exchange
     Each headline is assigned to the first trading session that closes after it
     was published, so a prediction made at a day's close never sees later news.
     """
-    published = news["published"].dt.tz_convert(exchange.timezone).dt.tz_localize(None)
+    published = _latest_possible_time(news["published"]).dt.tz_convert(exchange.timezone).dt.tz_localize(None)
     day = published.dt.normalize()
     day += pd.to_timedelta((published.dt.time >= exchange.close).astype(int), unit="D")
 
@@ -56,6 +56,17 @@ def daily_sentiment(news: pd.DataFrame, trading_days: pd.DatetimeIndex, exchange
     )
     daily = scored.groupby("date")["score"].mean().reindex(trading_days, fill_value=0.0)
     return daily.astype(float).rename("sentiment")
+
+
+def _latest_possible_time(published: pd.Series) -> pd.Series:
+    """Move headlines that have a date but no time to the end of that day.
+
+    Google News stamps most older headlines with exactly midnight Pacific time. Apple's results,
+    released after the close, carry a stamp from before the open. Reading that as a real time
+    would let a prediction use news from after the close it is made at.
+    """
+    local = published.dt.tz_convert(NEWS_TIMEZONE)
+    return local.where(local != local.dt.normalize(), local + pd.DateOffset(days=1))
 
 
 def build_dataset(prices: pd.DataFrame, sentiment: pd.Series) -> pd.DataFrame:

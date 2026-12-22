@@ -7,7 +7,7 @@ from datetime import date, datetime
 
 import pandas as pd
 
-from .config import DB_PATH
+from .config import DB_PATH, NEWS_TIMEZONE
 
 log = logging.getLogger(__name__)
 
@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS news (
     ticker    TEXT NOT NULL,
     query     TEXT NOT NULL,            -- news search the headline came from
     published TEXT NOT NULL,            -- UTC, YYYY-MM-DD HH:MM:SS
-    day       TEXT NOT NULL,            -- UTC date of publication; the same headline can return on another day
+    day       TEXT NOT NULL,            -- Pacific date of publication; the same headline can return on another day
     headline  TEXT NOT NULL,
     positive REAL, negative REAL, neutral REAL, label TEXT,
     PRIMARY KEY (ticker, query, headline, day)
@@ -62,6 +62,11 @@ def _utc_text(moment: date | datetime | pd.Timestamp) -> str:
     return ts.strftime("%Y-%m-%d %H:%M:%S")
 
 
+def publication_day(published: pd.Series) -> pd.Series:
+    """Date by Google's clock (YYYY-MM-DD), which is the same whether or not Google gives the time."""
+    return published.dt.tz_convert(NEWS_TIMEZONE).dt.strftime("%Y-%m-%d")
+
+
 def save_prices(ticker: str, prices: pd.DataFrame) -> None:
     """Replace a stock's price history. Adjusted prices change after dividends and splits,
     so the whole history is rewritten rather than appended to."""
@@ -83,8 +88,9 @@ def load_prices(ticker: str, since: date) -> pd.DataFrame:
 
 def save_news(ticker: str, query: str, news: pd.DataFrame) -> None:
     """Add scored headlines; ones already stored are skipped."""
+    days = publication_day(news["published"])
     news = news.assign(published=news["published"].map(_utc_text))
-    rows = [(ticker, query, published, published[:10], *rest) for published, *rest in news[NEWS_COLUMNS].itertuples(index=False)]
+    rows = [(ticker, query, published, day, *rest) for day, (published, *rest) in zip(days, news[NEWS_COLUMNS].itertuples(index=False))]
     with closing(connect()) as conn, conn:
         conn.executemany("INSERT OR IGNORE INTO news VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
 
@@ -99,7 +105,7 @@ def load_news(ticker: str, query: str, since: date | datetime | pd.Timestamp) ->
 
 
 def stored_headlines(ticker: str, query: str) -> set[tuple[str, str]]:
-    """(headline, UTC day of publication) of everything stored for this search."""
+    """(headline, day of publication) of everything stored for this search."""
     with closing(connect()) as conn:
         return set(conn.execute("SELECT headline, day FROM news WHERE ticker = ? AND query = ?", (ticker, query)))
 

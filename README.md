@@ -79,7 +79,9 @@ is run again. They count toward the next trading session and are used once that 
 ### Design notes
 
 - **No look-ahead.** A headline published after the exchange's close (4 pm New York for US stocks,
-  3:30 pm IST for NSE and BSE), or on a non-trading day, counts toward the next trading session. Scalers are fitted on training data only. The split is
+  3:30 pm IST for NSE and BSE), or on a non-trading day, counts toward the next trading session. Google News gives
+  most older headlines a date but no time. Those are treated as published at the end of that day, because
+  they may have appeared after the close. Scalers are fitted on training data only. The split is
   chronological. Tuning uses the validation split, never the test split.
 - **Finished days only.** While the exchange is open, and for 15 minutes after it closes, today's price is
   left out, so forecasts always start from a real close.

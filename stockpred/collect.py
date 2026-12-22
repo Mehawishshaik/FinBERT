@@ -13,6 +13,7 @@ import requests
 import yfinance as yf
 
 from .config import CLOSE_BUFFER_MINUTES, DEFAULT_CLOSE, EXCHANGES, NEWS_WINDOW_DAYS, Exchange
+from .db import publication_day
 
 log = logging.getLogger(__name__)
 
@@ -154,4 +155,4 @@ def _to_frame(rows: list[tuple[str, str]]) -> pd.DataFrame:
     news = news[news["published"].notna() & (news["headline"] != "")]
     # Publishers reuse titles such as "Apple stock falls", so only repeats within a day are duplicates
     news = news.sort_values("published")
-    return news[~news.assign(day=news["published"].dt.date).duplicated(["headline", "day"])].reset_index(drop=True)
+    return news[~news.assign(day=publication_day(news["published"])).duplicated(["headline", "day"])].reset_index(drop=True)

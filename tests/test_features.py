@@ -60,3 +60,20 @@ def test_daily_sentiment_is_the_mean_of_the_days_headlines():
     daily = daily_sentiment(news, SESSIONS, US)
     assert daily.loc["2026-11-03"] == pytest.approx((0.6 - 0.4) / 2)
     assert daily.drop(pd.Timestamp("2026-11-03")).eq(0).all()
+
+
+@pytest.mark.parametrize(
+    ("stamp", "exchange", "session"),
+    [
+        ("2025-10-30 07:00", US, "2025-10-31"),     # Apple's results of 30 Oct 2025, released after the close
+        ("2025-10-30 07:00", INDIA, "2025-10-31"),
+        ("2025-10-30 07:01", US, "2025-10-30"),     # a real time
+        ("2025-12-10 08:00", US, "2025-12-11"),     # midnight Pacific in winter
+        ("2025-11-01 07:00", US, "2025-11-03"),     # Saturday; the clocks change on Sunday
+        ("2025-10-31 07:00", US, "2025-11-03"),     # Friday
+    ],
+)
+def test_headline_without_a_time_counts_from_the_end_of_its_day(stamp, exchange, session):
+    news = pd.DataFrame({"published": [pd.Timestamp(stamp, tz="UTC")], "positive": [0.9], "negative": [0.1]})
+    daily = daily_sentiment(news, pd.bdate_range("2025-10-27", "2025-12-31"), exchange)
+    assert list(daily[daily != 0].index) == [pd.Timestamp(session)]
