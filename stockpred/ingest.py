@@ -55,7 +55,9 @@ def _weeks(start: date, end: date) -> list[date]:
 
 def store_headlines(ticker: str, query: str, news: pd.DataFrame) -> int:
     """Score headlines not yet in the database and save them. Returns how many were new."""
-    new = news[~news["headline"].isin(db.stored_headlines(ticker, query))].reset_index(drop=True)
+    stored = db.stored_headlines(ticker, query)
+    keys = zip(news["headline"], news["published"].dt.strftime("%Y-%m-%d"))
+    new = news[[key not in stored for key in keys]].reset_index(drop=True)
     if new.empty:
         return 0
     log.info("Scoring %d new headlines with FinBERT", len(new))

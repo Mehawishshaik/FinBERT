@@ -88,9 +88,10 @@ the next model run includes them.
 
 ## Output files
 
-`data/market.db` holds the collected data. It has three tables:
+`data/market.db` holds the collected data. It is only a cache: when a new version of the code changes its
+layout, it is emptied and everything is downloaded again. It has three tables:
 - `prices`: daily OHLCV per ticker
-- `news`: headlines with their FinBERT scores
+- `news`: headlines with their FinBERT scores; a headline repeated on another day is kept
 - `news_weeks`: weeks already collected for each news search; a week that failed to download is retried on the next run
 
 `artifacts/<TICKER>/`:

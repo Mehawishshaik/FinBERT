@@ -1,5 +1,6 @@
 """SQLite storage for collected prices and FinBERT-scored headlines."""
 
+import logging
 import sqlite3
 from contextlib import closing
 from datetime import date, datetime
@@ -8,6 +9,11 @@ import pandas as pd
 
 from .config import DB_PATH
 
+log = logging.getLogger(__name__)
+
+# The database is only a cache of downloaded data. When its layout changes, raise this number:
+# the old tables are then dropped and everything is collected again.
+SCHEMA_VERSION = 2
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS prices (
     ticker TEXT NOT NULL,
@@ -19,9 +25,10 @@ CREATE TABLE IF NOT EXISTS news (
     ticker    TEXT NOT NULL,
     query     TEXT NOT NULL,            -- news search the headline came from
     published TEXT NOT NULL,            -- UTC, YYYY-MM-DD HH:MM:SS
+    day       TEXT NOT NULL,            -- UTC date of publication; the same headline can return on another day
     headline  TEXT NOT NULL,
     positive REAL, negative REAL, neutral REAL, label TEXT,
-    PRIMARY KEY (ticker, query, headline)
+    PRIMARY KEY (ticker, query, headline, day)
 );
 CREATE TABLE IF NOT EXISTS news_weeks (  -- weeks already collected for each search
     ticker     TEXT NOT NULL,
@@ -39,7 +46,12 @@ NEWS_COLUMNS = ["published", "headline", "positive", "negative", "neutral", "lab
 def connect() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
-    conn.executescript(SCHEMA)
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version != SCHEMA_VERSION:
+        old = [name for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+        if old:
+            log.warning("The database layout has changed; all prices and headlines will be downloaded again")
+        conn.executescript("".join(f"DROP TABLE {name};" for name in old) + SCHEMA + f"PRAGMA user_version = {SCHEMA_VERSION};")
     return conn
 
 
@@ -72,9 +84,9 @@ def load_prices(ticker: str, since: date) -> pd.DataFrame:
 def save_news(ticker: str, query: str, news: pd.DataFrame) -> None:
     """Add scored headlines; ones already stored are skipped."""
     news = news.assign(published=news["published"].map(_utc_text))
-    rows = [(ticker, query, *values) for values in news[NEWS_COLUMNS].itertuples(index=False)]
+    rows = [(ticker, query, published, published[:10], *rest) for published, *rest in news[NEWS_COLUMNS].itertuples(index=False)]
     with closing(connect()) as conn, conn:
-        conn.executemany("INSERT OR IGNORE INTO news VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
+        conn.executemany("INSERT OR IGNORE INTO news VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
 
 
 def load_news(ticker: str, query: str, since: date | datetime | pd.Timestamp) -> pd.DataFrame:
@@ -86,10 +98,10 @@ def load_news(ticker: str, query: str, since: date | datetime | pd.Timestamp) ->
     return news
 
 
-def stored_headlines(ticker: str, query: str) -> set[str]:
+def stored_headlines(ticker: str, query: str) -> set[tuple[str, str]]:
+    """(headline, UTC day of publication) of everything stored for this search."""
     with closing(connect()) as conn:
-        rows = conn.execute("SELECT headline FROM news WHERE ticker = ? AND query = ?", (ticker, query))
-        return {headline for (headline,) in rows}
+        return set(conn.execute("SELECT headline, day FROM news WHERE ticker = ? AND query = ?", (ticker, query)))
 
 
 def news_weeks(ticker: str, query: str) -> dict[date, date]:

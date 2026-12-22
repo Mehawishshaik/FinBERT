@@ -122,4 +122,6 @@ def _to_frame(rows: list[tuple[str, str]]) -> pd.DataFrame:
     news = pd.DataFrame(rows, columns=["published", "headline"])
     news["published"] = pd.to_datetime(news["published"], utc=True, format="mixed", errors="coerce")
     news = news[news["published"].notna() & (news["headline"] != "")]
-    return news.drop_duplicates("headline").sort_values("published").reset_index(drop=True)
+    # Publishers reuse titles such as "Apple stock falls", so only repeats within a day are duplicates
+    news = news.sort_values("published")
+    return news[~news.assign(day=news["published"].dt.date).duplicated(["headline", "day"])].reset_index(drop=True)
