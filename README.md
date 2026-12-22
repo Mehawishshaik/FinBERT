@@ -89,7 +89,7 @@ the next model run includes them.
 `data/market.db` holds the collected data. It has three tables:
 - `prices`: daily OHLCV per ticker
 - `news`: headlines with their FinBERT scores
-- `news_coverage`: date ranges already collected
+- `news_weeks`: weeks already collected for each news search; a week that failed to download is retried on the next run
 
 `artifacts/<TICKER>/`:
 

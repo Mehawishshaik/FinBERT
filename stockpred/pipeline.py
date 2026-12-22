@@ -105,9 +105,12 @@ def save_results(ticker: str, news_query: str, data: pd.DataFrame, results: Resu
     for name, values in results.shap.items():
         values.to_csv(out / f"shap_{name}.csv")
 
+    missing, weeks = ingest.missing_weeks(ticker.upper(), news_query, data.index[0].date(), data.index[-1].date())
     summary = {
         "ticker": ticker.upper(),
         "news_query": news_query,
+        "news_weeks": weeks,
+        "news_weeks_missing": missing,
         "start": data.index[0].strftime("%Y-%m-%d"),
         "as_of": data.index[-1].strftime("%Y-%m-%d"),
         "last_close": float(data["Close"].iloc[-1]),

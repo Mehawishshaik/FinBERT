@@ -23,12 +23,12 @@ CREATE TABLE IF NOT EXISTS news (
     positive REAL, negative REAL, neutral REAL, label TEXT,
     PRIMARY KEY (ticker, query, headline)
 );
-CREATE TABLE IF NOT EXISTS news_coverage (  -- date range already collected for each search
+CREATE TABLE IF NOT EXISTS news_weeks (  -- weeks already collected for each search
     ticker     TEXT NOT NULL,
     query      TEXT NOT NULL,
-    start_date TEXT NOT NULL,
-    end_date   TEXT NOT NULL,
-    PRIMARY KEY (ticker, query)
+    week       TEXT NOT NULL,           -- first day of the week
+    fetched_on TEXT NOT NULL,           -- when it was last collected
+    PRIMARY KEY (ticker, query, week)
 );
 """
 
@@ -92,17 +92,14 @@ def stored_headlines(ticker: str, query: str) -> set[str]:
         return {headline for (headline,) in rows}
 
 
-def news_coverage(ticker: str, query: str) -> tuple[date, date] | None:
+def news_weeks(ticker: str, query: str) -> dict[date, date]:
+    """Weeks collected so far, with the date each was last collected."""
     with closing(connect()) as conn:
-        row = conn.execute(
-            "SELECT start_date, end_date FROM news_coverage WHERE ticker = ? AND query = ?", (ticker, query)
-        ).fetchone()
-    return (date.fromisoformat(row[0]), date.fromisoformat(row[1])) if row else None
+        rows = conn.execute("SELECT week, fetched_on FROM news_weeks WHERE ticker = ? AND query = ?", (ticker, query))
+        return {date.fromisoformat(week): date.fromisoformat(fetched_on) for week, fetched_on in rows}
 
 
-def set_news_coverage(ticker: str, query: str, start: date, end: date) -> None:
+def save_news_weeks(ticker: str, query: str, weeks: list[date], fetched_on: date) -> None:
+    rows = [(ticker, query, week.isoformat(), fetched_on.isoformat()) for week in weeks]
     with closing(connect()) as conn, conn:
-        conn.execute(
-            "INSERT OR REPLACE INTO news_coverage VALUES (?, ?, ?, ?)",
-            (ticker, query, start.isoformat(), end.isoformat()),
-        )
+        conn.executemany("INSERT OR REPLACE INTO news_weeks VALUES (?, ?, ?, ?)", rows)

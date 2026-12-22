@@ -9,6 +9,7 @@ DB_PATH = ROOT / "data" / "market.db"   # collected prices and scored headlines
 # Data collection
 HISTORY_YEARS = 5
 NEWS_WINDOW_DAYS = 7  # Google News is queried one week at a time to reach older headlines
+MAX_MISSING_NEWS = 0.10  # warn when more than this share of the weeks could not be collected
 LIVE_REFRESH_SECONDS = 60
 
 # Sentiment

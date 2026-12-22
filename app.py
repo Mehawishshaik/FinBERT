@@ -14,7 +14,7 @@ import streamlit as st
 from dashboard import about, charts, ui
 from dashboard.ui import day, pct, short_day
 from stockpred import db, ingest
-from stockpred.config import ARTIFACTS_DIR, HISTORY_YEARS, LIVE_REFRESH_SECONDS
+from stockpred.config import ARTIFACTS_DIR, HISTORY_YEARS, LIVE_REFRESH_SECONDS, MAX_MISSING_NEWS
 from stockpred.models import MODELS
 from stockpred.pipeline import run
 
@@ -189,6 +189,12 @@ st.html(
         ("Headlines analysed", f"{len(news):,}", f"on {int(dataset['sentiment'].ne(0).sum()):,} trading days"),
     ])
 )
+missing, weeks = summary.get("news_weeks_missing", 0), summary.get("news_weeks", 0)
+if missing > MAX_MISSING_NEWS * weeks:
+    st.warning(
+        f"{missing} of {weeks} weeks of headlines could not be collected and count as neutral days. "
+        "Run the analysis again to retry them."
+    )
 st.html('<div style="height:20px"></div>')
 
 tab_pred, tab_live, tab_news, tab_compare, tab_shap, tab_about = st.tabs(

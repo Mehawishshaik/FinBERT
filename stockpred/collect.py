@@ -40,25 +40,20 @@ def default_news_query(ticker: str) -> str:
     return f"{ticker.split('.')[0].lstrip('^')} stock"
 
 
-def fetch_news(query: str, start: date, end: date) -> pd.DataFrame:
-    """Headlines matching `query` published between start and end.
+def fetch_news(query: str, weeks: list[date]) -> tuple[pd.DataFrame, list[date]]:
+    """Headlines matching `query` published in the given weeks (each named by its first day).
 
-    Returns columns: published (UTC timestamp), headline.
+    Returns the headlines, with columns published (UTC timestamp) and headline, and the
+    weeks whose request succeeded.
     """
-    step = timedelta(days=NEWS_WINDOW_DAYS)
-    searches = []
-    day = start
-    while day < end:
-        searches.append(f"{query} after:{day} before:{min(day + step, end)}")
-        day += step
-
+    searches = [f"{query} after:{week} before:{week + timedelta(days=NEWS_WINDOW_DAYS)}" for week in weeks]
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = list(pool.map(_search, searches))
 
-    failed = sum(r is None for r in results)
-    if failed:
-        log.warning("%d of %d news requests failed; continuing with the rest", failed, len(searches))
-    return _to_frame([row for result in results if result for row in result])
+    collected = [week for week, result in zip(weeks, results) if result is not None]
+    if len(collected) < len(weeks):
+        log.warning("%d of %d news requests failed; the next run will retry them", len(weeks) - len(collected), len(weeks))
+    return _to_frame([row for result in results if result for row in result]), collected
 
 
 def fetch_latest_news(query: str) -> pd.DataFrame:
