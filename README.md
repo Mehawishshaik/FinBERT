@@ -72,8 +72,9 @@ feature lists, live refresh interval) are in `config.py`.
 ### Real-time data
 
 The dashboard's **Live market** tab refreshes every 60 seconds. Each refresh downloads 1-minute prices
-and the last 24 hours of headlines. New headlines are scored with FinBERT and saved to the database, so
-the next model run includes them.
+and the last 24 hours of headlines. New headlines are scored with FinBERT and saved to the database.
+The forecast is made at the last close, so headlines published after it cannot change it, even if the model
+is run again. They count toward the next trading session and are used once that session has closed.
 
 ### Design notes
 

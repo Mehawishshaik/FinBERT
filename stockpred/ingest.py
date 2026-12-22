@@ -68,7 +68,8 @@ def store_headlines(ticker: str, query: str, news: pd.DataFrame) -> int:
 def refresh_live(ticker: str, query: str) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Latest 1-minute prices and the last 24 hours of headlines.
 
-    New headlines are scored and stored, so the next model run includes them.
+    New headlines are scored and stored. Those published after the last close belong to the next
+    trading session, so they affect a forecast only once that session has closed.
     """
     bars = collect.fetch_intraday(ticker)
     store_headlines(ticker, query, collect.fetch_latest_news(query))

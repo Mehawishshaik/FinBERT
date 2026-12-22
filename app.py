@@ -124,7 +124,10 @@ def live_market(ticker: str, query: str) -> None:
         ui.panel_header(f"Intraday price, {day(last_trade)}", "One-minute prices. The gray line marks the previous close.")
         charts.show(charts.intraday(today, previous_close))
     with ui.panel("live_news"):
-        ui.panel_header("Latest headlines", "Scored with FinBERT and saved, so the next model run includes them.")
+        ui.panel_header("Latest headlines", (
+            "Scored with FinBERT and saved. The forecast is made at the last close, so headlines published after it "
+            "do not change it. They count toward the next trading session."
+        ))
         st.html(ui.headline_list(news) if len(news) else '<div class="fx-panel-note">No headlines in the last 24 hours.</div>')
 
 
