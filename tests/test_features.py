@@ -77,3 +77,8 @@ def test_headline_without_a_time_counts_from_the_end_of_its_day(stamp, exchange,
     news = pd.DataFrame({"published": [pd.Timestamp(stamp, tz="UTC")], "positive": [0.9], "negative": [0.1]})
     daily = daily_sentiment(news, pd.bdate_range("2025-10-27", "2025-12-31"), exchange)
     assert list(daily[daily != 0].index) == [pd.Timestamp(session)]
+
+
+def test_stock_without_headlines_is_neutral():
+    news = pd.DataFrame({"published": pd.to_datetime([], utc=True), "positive": [], "negative": []})
+    assert daily_sentiment(news, SESSIONS, US).eq(0).all()
