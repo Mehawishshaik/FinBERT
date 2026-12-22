@@ -5,16 +5,34 @@ import time
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
+from functools import cache
 
 import pandas as pd
 import requests
 import yfinance as yf
 
-from .config import NEWS_WINDOW_DAYS
+from .config import DEFAULT_CLOSE, EXCHANGES, NEWS_WINDOW_DAYS, Exchange
 
 log = logging.getLogger(__name__)
 
 GOOGLE_NEWS_RSS = "https://news.google.com/rss/search"
+
+
+@cache
+def exchange_for(ticker: str) -> Exchange:
+    """Time zone and closing time of the exchange a stock trades on."""
+    suffix = ticker.upper().rpartition(".")[2] if "." in ticker else ""
+    if suffix in EXCHANGES and not ticker.startswith("^"):  # indices such as ^NSEI have no suffix
+        return EXCHANGES[suffix]
+
+    timezone = yf.Ticker(ticker).get_history_metadata().get("exchangeTimezoneName")
+    if not timezone:
+        raise ValueError(f"Yahoo Finance gives no exchange time zone for {ticker!r}")
+    for exchange in EXCHANGES.values():
+        if exchange.timezone == timezone:
+            return exchange
+    log.warning("Closing time of %s's exchange is not in config.py; assuming %s %s", ticker, f"{DEFAULT_CLOSE:%H:%M}", timezone)
+    return Exchange(timezone, DEFAULT_CLOSE)
 
 
 def fetch_prices(ticker: str, start: date, end: date) -> pd.DataFrame:

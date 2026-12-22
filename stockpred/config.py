@@ -1,5 +1,7 @@
 """Project-wide settings: paths, feature lists and training hyperparameters."""
 
+from dataclasses import dataclass
+from datetime import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -11,6 +13,22 @@ HISTORY_YEARS = 5
 NEWS_WINDOW_DAYS = 7  # Google News is queried one week at a time to reach older headlines
 MAX_MISSING_NEWS = 0.10  # warn when more than this share of the weeks could not be collected
 LIVE_REFRESH_SECONDS = 60
+
+
+@dataclass(frozen=True)
+class Exchange:
+    timezone: str
+    close: time  # end of regular trading, local time
+
+
+US = Exchange("America/New_York", time(16, 0))
+# NSE and BSE. Checked against SEBI's circulars of 16 Jan and 15 Oct 2026. Regular trading
+# ends at 15:30. Stocks with derivatives got a closing auction on 3 Aug 2026, which stopped
+# taking orders at 15:30 and, since 7 Dec 2026, stops at 15:40. Using 15:30 throughout is
+# right for every other stock, and never lets in news from after the close for these.
+INDIA = Exchange("Asia/Kolkata", time(15, 30))
+EXCHANGES = {"": US, "NS": INDIA, "BO": INDIA}  # by ticker suffix: RELIANCE.NS -> NS
+DEFAULT_CLOSE = time(16, 0)  # for exchanges not listed here
 
 # Sentiment
 FINBERT_MODEL = "ProsusAI/finbert"

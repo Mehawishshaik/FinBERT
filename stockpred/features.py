@@ -3,9 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from .config import MARKET_FEATURES, SENTIMENT_FEATURES, TARGET
-
-MARKET_CLOSE_HOUR = 16  # US/Eastern
+from .config import MARKET_FEATURES, SENTIMENT_FEATURES, TARGET, Exchange
 
 
 def technical_indicators(prices: pd.DataFrame) -> pd.DataFrame:
@@ -38,15 +36,15 @@ def rsi(close: pd.Series, period: int) -> pd.Series:
     return 100 - 100 / (1 + gain / loss)
 
 
-def daily_sentiment(news: pd.DataFrame, trading_days: pd.DatetimeIndex) -> pd.Series:
+def daily_sentiment(news: pd.DataFrame, trading_days: pd.DatetimeIndex, exchange: Exchange) -> pd.Series:
     """Average headline sentiment (positive - negative) per trading day; 0 on days without news.
 
     Each headline is assigned to the first trading session that closes after it
     was published, so a prediction made at a day's close never sees later news.
     """
-    published = news["published"].dt.tz_convert("America/New_York")
-    after_close = (published.dt.hour >= MARKET_CLOSE_HOUR).astype(int)
-    day = published.dt.tz_localize(None).dt.normalize() + pd.to_timedelta(after_close, unit="D")
+    published = news["published"].dt.tz_convert(exchange.timezone).dt.tz_localize(None)
+    day = published.dt.normalize()
+    day += pd.to_timedelta((published.dt.time >= exchange.close).astype(int), unit="D")
 
     pos = trading_days.searchsorted(day)
     in_range = pos < len(trading_days)

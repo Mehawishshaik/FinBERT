@@ -54,10 +54,10 @@ def collect_data(ticker: str, years: int = HISTORY_YEARS, news_query: str | None
     return db.load_prices(ticker, start), db.load_news(ticker, query, start), query
 
 
-def build_dataset(prices: pd.DataFrame, news: pd.DataFrame) -> pd.DataFrame:
+def build_dataset(ticker: str, prices: pd.DataFrame, news: pd.DataFrame) -> pd.DataFrame:
     if news.empty:
         log.warning("No headlines found; sentiment will be zero")
-    return features.build_dataset(prices, features.daily_sentiment(news, prices.index))
+    return features.build_dataset(prices, features.daily_sentiment(news, prices.index, collect.exchange_for(ticker)))
 
 
 def model_results(data: pd.DataFrame) -> Results:
@@ -134,7 +134,7 @@ def save_results(ticker: str, news_query: str, data: pd.DataFrame, results: Resu
 def run(ticker: str, years: int = HISTORY_YEARS, news_query: str | None = None) -> Path:
     prices, news, query = collect_data(ticker, years, news_query)
     log.info("Building features from %d trading days and %d headlines", len(prices), len(news))
-    data = build_dataset(prices, news)
+    data = build_dataset(ticker, prices, news)
     results = model_results(data)
     out = save_results(ticker, query, data, results)
     log.info("Done. Results saved to %s", out)

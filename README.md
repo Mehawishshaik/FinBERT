@@ -74,8 +74,8 @@ the next model run includes them.
 
 ### Design notes
 
-- **No look-ahead.** A headline published after the 4 pm (US/Eastern) close, or on a non-trading day,
-  counts toward the next trading session. Scalers are fitted on training data only. The split is
+- **No look-ahead.** A headline published after the exchange's close (4 pm New York for US stocks,
+  3:30 pm IST for NSE and BSE), or on a non-trading day, counts toward the next trading session. Scalers are fitted on training data only. The split is
   chronological. Tuning uses the validation split, never the test split.
 - **Return-based target.** Models predict the next day's log return, which is converted back to a
   price (`close_today × e^return`). Metrics are reported on that price. Price features are expressed as
@@ -106,6 +106,7 @@ the next model run includes them.
 - Google News returns only about 1 to 3 headlines per trading day for older periods, and many more for
   the last few weeks. Days without news get a neutral sentiment of 0. Headline counts are not used as
   a feature, because they would reflect how old the data is rather than market activity.
-- The news-to-session timing uses the US market close (4 pm Eastern). For stocks on other exchanges
-  this alignment is approximate.
+- Closing times are set in `config.py` for US, NSE and BSE stocks. Other exchanges use their own time
+  zone with an assumed 4 pm close, and the run logs a warning. Early-closing days, such as the US
+  session after Thanksgiving, are treated as normal days.
 - Results are for research and education. They are not investment advice.
