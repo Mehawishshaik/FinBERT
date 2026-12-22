@@ -71,3 +71,27 @@ def test_todays_price_is_used_only_after_the_close(yahoo, ticker, now, last_day)
     yahoo.prices = pd.DataFrame({c: [1.0, 2.0, 3.0] for c in ["Open", "High", "Low", "Close", "Volume"]}, index=days)
     prices = collect.fetch_prices(ticker, date(2026, 11, 2), date(2026, 11, 4), now=pd.Timestamp(now))
     assert prices.index[-1] == pd.Timestamp(last_day)
+
+
+@pytest.mark.parametrize(
+    ("name", "query"),
+    [
+        ("Apple Inc.", "Apple stock"),
+        ("Reliance Industries Limited", '"Reliance Industries"'),
+        ("JPMorgan Chase & Co.", '"JPMorgan Chase"'),
+        ("ExxonMobil Holdings Corporation", "ExxonMobil stock"),
+        ("The Coca-Cola Company", "Coca-Cola stock"),
+        ("Vodafone Group Public Limited Company", "Vodafone stock"),
+        ("Costco Wholesale Corporation", '"Costco Wholesale"'),  # "co" inside a word is not a legal ending
+        ("Cisco", "Cisco stock"),
+        (None, "TICK stock"),
+    ],
+)
+def test_default_query_uses_the_company_name(yahoo, name, query):
+    yahoo.metadata = {"longName": name}
+    assert collect.default_news_query("TICK.NS") == query
+
+
+def test_default_query_falls_back_to_the_ticker_when_yahoo_fails(caplog):
+    assert collect.default_news_query("RELIANCE.NS") == "RELIANCE stock"  # the network is blocked in tests
+    assert "searching news by ticker" in caplog.text

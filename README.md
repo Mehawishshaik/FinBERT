@@ -42,8 +42,11 @@ where its first cell installs everything.
 
 ```bash
 python -m stockpred AAPL
-python -m stockpred RELIANCE.NS --years 3 --query "Reliance Industries"
+python -m stockpred RELIANCE.NS --years 3 --query "Reliance Jio"
 ```
+
+News is searched by company name, looked up on Yahoo Finance (`"Reliance Industries"`, `Apple stock`).
+Use `--query`, or the **News search** field on the dashboard, to search for something else.
 
 The first run for a stock takes about 2 minutes, mostly collecting five years of headlines. Later runs
 only fetch news published since the last run, so they take under a minute.

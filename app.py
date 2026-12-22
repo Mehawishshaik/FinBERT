@@ -35,14 +35,14 @@ class StatusHandler(logging.Handler):
         self.status.write(record.getMessage())
 
 
-def run_pipeline(ticker: str, years: int) -> bool:
+def run_pipeline(ticker: str, years: int, query: str | None) -> bool:
     logger = logging.getLogger("stockpred")
     logger.setLevel(logging.INFO)
     with st.status(f"Analysing {ticker}. This takes a few minutes.", expanded=True) as status:
         handler = StatusHandler(status)
         logger.addHandler(handler)
         try:
-            run(ticker, years=years)
+            run(ticker, years=years, news_query=query)
             status.update(label=f"{ticker} analysed", state="complete", expanded=False)
             return True
         except Exception as exc:
@@ -139,13 +139,17 @@ with st.sidebar:
     ui.side_label("Analyse a new stock")
     with st.form("analyse", border=False):
         new_ticker = st.text_input("Ticker", placeholder="AAPL, MSFT, RELIANCE.NS", help="A Yahoo Finance symbol.")
+        new_query = st.text_input(
+            "News search (optional)", placeholder="Company name",
+            help="Words to search Google News for. Leave empty to use the company's name. Put an exact phrase in double quotes.",
+        )
         years = st.slider("Years of history", 2, 10, HISTORY_YEARS)
         submitted = st.form_submit_button("Run analysis", type="primary", width="stretch")
     st.html(f'<div class="fx-side-foot">{about.DEPARTMENT}<br>{about.COLLEGE}</div>')
 
 if submitted and new_ticker.strip():
     ticker = new_ticker.strip().upper()
-    if run_pipeline(ticker, years):
+    if run_pipeline(ticker, years, new_query.strip() or None):
         st.session_state["ticker"] = ticker
 
 analysed = sorted(p.name for p in ARTIFACTS_DIR.glob("*") if (p / "summary.json").exists())
@@ -177,7 +181,7 @@ with left:
         f'<div class="fx-price-line"><span class="fx-price">{last_close:,.2f}</span>'
         f'<span class="fx-change">{pct(day_change(dataset["Close"]))}</span></div>'
         f'<div class="fx-meta">Close on {day(summary["as_of"])}<br>'
-        f'{len(dataset):,} trading days of prices and news for "{escape(summary["news_query"])}"</div>'
+        f'{len(dataset):,} trading days of prices. News search: {escape(summary["news_query"])}</div>'
     )
 with right:
     charts.show(charts.price_outlook(dataset, forecast))

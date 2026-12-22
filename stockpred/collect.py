@@ -1,6 +1,7 @@
 """Data sources: prices from Yahoo Finance and news headlines from Google News."""
 
 import logging
+import re
 import time
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
@@ -68,9 +69,38 @@ def fetch_intraday(ticker: str) -> pd.DataFrame:
     return bars[["Open", "High", "Low", "Close", "Volume"]]
 
 
+# Endings such as "Inc.", "& Co." and "Public Limited Company", which headlines leave out
+LEGAL_ENDING = re.compile(
+    r"[\s,&]+(inc|incorporated|corp|corporation|co|company|ltd|limited|public|plc|holdings?|group|n\.?v|s\.?a|ag|se)\.?$",
+    re.IGNORECASE,
+)
+
+
 def default_news_query(ticker: str) -> str:
-    """'RELIANCE.NS' -> 'RELIANCE stock'."""
-    return f"{ticker.split('.')[0].lstrip('^')} stock"
+    """'RELIANCE.NS' -> '"Reliance Industries"', 'AAPL' -> 'Apple stock'.
+
+    A name of several words is specific enough to search as an exact phrase. A single word,
+    such as Apple, needs "stock" to keep out unrelated news.
+    """
+    name = company_name(ticker)
+    if name is None:
+        return f"{ticker.split('.')[0].lstrip('^')} stock"
+    return f'"{name}"' if " " in name else f"{name} stock"
+
+
+def company_name(ticker: str) -> str | None:
+    """Company name as headlines write it, or None if Yahoo Finance does not give one."""
+    try:
+        name = yf.Ticker(ticker).get_history_metadata().get("longName")
+    except Exception as exc:  # yfinance raises many kinds of error; the ticker still works as a query
+        log.warning("Could not look up the company name of %s (%s); searching news by ticker", ticker, exc)
+        return None
+    if not name:
+        return None
+    short = name.replace('"', "").strip()
+    while LEGAL_ENDING.search(short):
+        short = LEGAL_ENDING.sub("", short)
+    return short.removeprefix("The ")
 
 
 def fetch_news(query: str, weeks: list[date]) -> tuple[pd.DataFrame, list[date]]:
