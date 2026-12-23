@@ -21,7 +21,7 @@ from stockpred.pipeline import run
 st.set_page_config(page_title="Stock Price Prediction", page_icon=":material/show_chart:", layout="wide")
 ui.inject_css()
 
-PARAM_NAMES = {"hidden": "hidden size", "d_model": "model size", "layers": "layers"}
+PARAM_NAMES = {"hidden": "hidden size", "d_model": "model size", "layers": "layers", "alpha": "penalty"}
 
 
 class StatusHandler(logging.Handler):
@@ -65,7 +65,7 @@ def load_results(ticker: str, version: float) -> dict:
 
 
 def format_params(params: dict) -> str:
-    return ", ".join(f"{PARAM_NAMES.get(key, key)} {value}" for key, value in params.items())
+    return ", ".join(f"{PARAM_NAMES.get(key, key)} {value:,.0f}" for key, value in params.items())
 
 
 def day_change(closes: pd.Series) -> float:
@@ -269,7 +269,7 @@ with tab_news:
 # ---------------------------------------------------------------- model comparison
 with tab_compare:
     effects = [
-        f"{'lowered' if effect['change'] < 0 else 'raised'} the {model} error by {abs(effect['change']):.1%}"
+        f"{'lowered' if effect['change'] < 0 else 'raised'} the {model} error by {abs(effect['change']):.2%}"
         + ("" if effect["p_value"] < SIGNIFICANCE else " (within chance)")
         for model, effect in summary["sentiment_effect"].items()
     ]

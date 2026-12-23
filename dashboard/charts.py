@@ -109,14 +109,14 @@ def error_bars(comparison: pd.DataFrame, metric: str) -> go.Figure:
         fig.add_bar(
             y=group["model"], x=group[metric], name=str(features).capitalize(), orientation="h",
             marker_color=INK if features == "with sentiment" else GRAY,
-            text=group[metric], texttemplate="%{x:.2f}", textposition="outside", cliponaxis=False,
+            text=group[metric], texttemplate="  %{x:.2f}", textposition="outside", cliponaxis=False,
             hovertemplate=f"%{{y}}, {features}: %{{x:.3f}}<extra></extra>",
         )
     fig.update_xaxes(range=[0, comparison[metric].max() * 1.2], title_text=f"{metric}, lower is better")
-    fig.update_yaxes(autorange="reversed")
+    fig.update_yaxes(range=[models["model"].nunique() - 0.2, -0.5])  # first model on top, room for the baseline's label below
     fig.add_vline(
         x=baseline, line_width=1.5, line_dash="dash", line_color=INK,
-        annotation_text=f"Naive {baseline:.2f}", annotation_position="bottom right", annotation_font=dict(color=GRAY, size=11),
+        annotation_text=f" Naive {baseline:.2f}", annotation_position="bottom right", annotation_font=dict(color=GRAY, size=11),
     )
     return _style(fig, 300, barmode="group", bargap=0.35, bargroupgap=0.1)
 

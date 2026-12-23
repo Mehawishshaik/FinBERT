@@ -146,7 +146,7 @@ def _table(first_column: str, comparisons: dict[str, dict]) -> tuple[str, str]:
         clear = adjusted[start : start + c["stocks"]] < SIGNIFICANCE
         start += c["stocks"]
         lower, higher = int((clear & (c["changes"] < 0)).sum()), int((clear & (c["changes"] > 0)).sum())
-        lines.append(f"| {name} | {c['better']} of {c['stocks']} | {lower} | {higher} | {c['change']:+.2%} | {joint_p:.2f} |")
+        lines.append(f"| {name} | {c['better']} of {c['stocks']} | {lower} | {higher} | {c['change']:+.2%} | {"< 0.001" if joint_p < 0.001 else f"{joint_p:.3f}"} |")
         if joint_p < SIGNIFICANCE:
             (better if c["joint_change"] < 0 else worse).append(name)
     verdict = "No measurable difference over all stocks together."
@@ -167,6 +167,8 @@ def summary(results: pd.DataFrame, predictions: pd.DataFrame) -> str:
     naive_table, naive_verdict = _table("Model", {
         f"{name} {variant}": paired(predictions, f"{name} {variant}", NAIVE) for name in NAMES for variant in FEATURE_SETS
     })
+    if not naive_verdict.startswith("Clearly lower"):
+        naive_verdict = f"No. {naive_verdict}"
     sentiment_table, sentiment_verdict = _table("Model", {
         name: paired(predictions, f"{name} {MAIN}", f"{name} {REDUCED}") for name in NAMES
     })
@@ -187,7 +189,7 @@ def summary(results: pd.DataFrame, predictions: pd.DataFrame) -> str:
 
     return f"""# Multi-stock experiment
 
-{len(tickers)} stocks ({", ".join(tickers)}), {FOLDS} walk-forward test blocks each, {overall["from"].min()} to {overall["to"].max()}.
+Stocks: {", ".join(tickers)}. {FOLDS} walk-forward test blocks each, {overall["from"].min()} to {overall["to"].max()}.
 Every network was tuned inside each block and trained from {len(SEEDS)} random seeds; the seeds' average is the forecast.
 The naive baseline predicts that tomorrow's close equals today's.
 
