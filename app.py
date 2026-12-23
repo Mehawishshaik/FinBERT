@@ -13,8 +13,8 @@ import streamlit as st
 
 from dashboard import about, charts, ui
 from dashboard.ui import day, pct, short_day
-from stockpred import db, ingest
-from stockpred.config import ARTIFACTS_DIR, HISTORY_YEARS, LIVE_REFRESH_SECONDS, MAX_MISSING_NEWS
+from stockpred import db, evaluate, ingest
+from stockpred.config import ARTIFACTS_DIR, HISTORY_YEARS, LIVE_REFRESH_SECONDS, MAX_MISSING_NEWS, SEEDS, SIGNIFICANCE
 from stockpred.models import MODELS
 from stockpred.pipeline import run
 
@@ -172,7 +172,11 @@ with picker:
 results = every[ticker]
 summary, dataset = results["summary"], results["dataset"]
 comparison = pd.DataFrame(summary["comparison"]).sort_values("RMSE", ignore_index=True)
-best = comparison.iloc[0]
+if "Skill" not in comparison:
+    st.warning(f"The saved results for {ticker} come from an older version. Run its analysis again to see them.")
+    st.stop()
+naive = comparison[comparison["model"] == evaluate.NAIVE].iloc[0]
+baseline_result, baseline_text = evaluate.verdict(comparison)
 news = db.load_news(ticker, summary["news_query"], since=pd.Timestamp(summary["start"]))
 last_close, forecast = summary["last_close"], summary["forecast"]
 
@@ -192,7 +196,7 @@ with right:
 st.html(
     ui.figures([
         *[(f"{name} forecast", f"{price:,.2f}", f"{pct(price / last_close - 1)} next session") for name, price in forecast.items()],
-        ("Most accurate model", best["model"], f"RMSE {best['RMSE']:.2f}, {best['features']}"),
+        ("Naive baseline", baseline_result, "predicts no change from today"),
         ("Headlines analysed", f"{len(news):,}", f"on {int(dataset['sentiment'].ne(0).sum()):,} trading days"),
     ])
 )
@@ -222,14 +226,16 @@ with tab_pred:
         ui.figures(
             [("Test period", f"{len(predictions)}<small>days</small>", f"{start} to {end}")]
             + [
-                (name, f"{main.loc[name, 'RMSE']:.2f}<small>RMSE</small>", f"MAE {main.loc[name, 'MAE']:.2f}, R² {main.loc[name, 'R2']:.3f}")
+                (name, f"{main.loc[name, 'RMSE']:.2f}<small>RMSE</small>", f"MAE {main.loc[name, 'MAE']:.2f}, {pct(main.loc[name, 'Skill'])} skill")
                 for name in MODELS
             ]
+            + [("Naive baseline", f"{naive['RMSE']:.2f}<small>RMSE</small>", f"MAE {naive['MAE']:.2f}, tomorrow = today")]
         )
     )
     st.html('<div style="height:16px"></div>')
     with ui.panel("prediction"):
-        ui.panel_header("Closing price over the test period", "The bold line is the actual close. Gray lines are the predictions: solid for LSTM, dotted for Transformer.")
+        ui.panel_header("Closing price over the test period", "The bold line is the actual close. Gray lines are the predictions: solid for LSTM, dotted for Transformer. "
+                        "They follow the actual line closely because each one starts from the previous day's close, not because they foresee the moves.")
         charts.show(charts.prediction(predictions))
 
 # ---------------------------------------------------------------- live market
@@ -262,35 +268,46 @@ with tab_news:
 
 # ---------------------------------------------------------------- model comparison
 with tab_compare:
-    rmse = comparison.pivot(index="model", columns="features", values="RMSE")
     effects = [
-        f"{'lowered' if row['with sentiment'] < row['without sentiment'] else 'raised'} the {model} error by "
-        f"{abs(row['with sentiment'] - row['without sentiment']):.2f}"
-        for model, row in rmse.iterrows()
+        f"{'lowered' if effect['change'] < 0 else 'raised'} the {model} error by {abs(effect['change']):.1%}"
+        + ("" if effect["p_value"] < SIGNIFICANCE else " (within chance)")
+        for model, effect in summary["sentiment_effect"].items()
     ]
-    ui.section(
-        "Model comparison",
-        f"The <b>{best['model']} {best['features']}</b> has the lowest test error, with an RMSE of {best['RMSE']:.2f}. "
-        f"Adding news sentiment {' and '.join(effects)}.",
-    )
+    ui.section("Model comparison", f"<b>{baseline_text}</b> Adding news sentiment {', '.join(effects[:-1])} and {effects[-1]}.")
     with ui.panel("ranking"):
-        ui.panel_header("Test results", "MAE and RMSE are in price units, lower is better. R² closer to 1 is better.")
+        ui.panel_header(
+            "Test results",
+            "The naive baseline predicts that tomorrow's close equals today's. Skill is how much lower a model's RMSE is than "
+            "the baseline's: above 0 is better. R² on price is close to 1 for every row, the baseline included, "
+            "because prices move little in a day. A high value is expected even without skill, so look at skill and "
+            "R² on returns instead. "
+            f"Always predicting a rise gets the direction right on {summary['up_rate']:.1%} of these days.",
+        )
         st.html(
             ui.table(
-                [("Rank", ""), ("Model", ""), ("Features", ""), ("Tuned settings", "muted"), ("MAE", "num"), ("RMSE", "num"), ("R²", "num")],
+                [("Rank", ""), ("Model", ""), ("Features", ""), ("Tuned settings", "muted"), ("MAE", "num"), ("RMSE", "num"), ("Skill", "num"),
+                 ("Direction", "num"), ("R² returns", "num"), ("R² price", "num")],
                 [
                     (
-                        [str(rank), row.model, row.features, format_params(row.params), f"{row.MAE:.3f}", f"{row.RMSE:.3f}", f"{row.R2:.4f}"],
-                        "best" if rank == 1 else "",
+                        [
+                            str(rank), row.model, row.features, format_params(row.params), f"{row.MAE:.3f}",
+                            f"{row.RMSE:.3f}" + ("" if pd.isna(row.RMSE_seed_std) else f" ± {row.RMSE_seed_std:.3f}"), pct(row.Skill),
+                            "" if pd.isna(row.Direction) else f"{row.Direction:.1%}", f"{row.R2_return:.3f}", f"{row.R2:.4f}",
+                        ],
+                        "best" if row.model == evaluate.NAIVE else "",
                     )
                     for rank, row in enumerate(comparison.itertuples(), 1)
                 ],
             )
         )
+        st.html(
+            f'<div class="fx-panel-note">LSTM and Transformer were each trained from {len(SEEDS)} random starts and their forecasts averaged. '
+            "The ± is how much RMSE varied between those starts. Differences smaller than that mean little.</div>"
+        )
     left, right = st.columns(2)
     for col, metric, title in [(left, "MAE", "Mean absolute error"), (right, "RMSE", "Root mean squared error")]:
         with col, ui.panel(f"error_{metric}"):
-            ui.panel_header(title, "Bold bars use news sentiment, gray bars do not.")
+            ui.panel_header(title, "Bold bars use news sentiment, gray bars do not. The line marks the naive baseline.")
             charts.show(charts.error_bars(comparison, metric))
 
     tuning = pd.DataFrame(summary["tuning"]).sort_values(["model", "features", "val_loss"], ignore_index=True)

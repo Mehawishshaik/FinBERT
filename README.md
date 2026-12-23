@@ -48,8 +48,15 @@ python -m stockpred RELIANCE.NS --years 3 --query "Reliance Jio"
 News is searched by company name, looked up on Yahoo Finance (`"Reliance Industries"`, `Apple stock`).
 Use `--query`, or the **News search** field on the dashboard, to search for something else.
 
-The first run for a stock takes about 2 minutes, mostly collecting five years of headlines. Later runs
-only fetch news published since the last run, so they take under a minute.
+**Multi-stock experiment.** Tests whether the models have real skill, with walk-forward validation on the
+seven stocks listed in `config.py`:
+
+```bash
+python -m stockpred.experiment              # or name stocks: python -m stockpred.experiment AAPL TCS.NS
+```
+
+The first run for a stock takes several minutes, mostly collecting and scoring five years of headlines. Later runs
+only fetch news published since the last run, so they only take as long as the training.
 
 ## How it works
 
@@ -60,8 +67,10 @@ only fetch news published since the last run, so they take under a minute.
 | 3. Feature engineering | `features.py` | RSI, MACD, SMA, EMA, volume ratio, returns; headlines averaged into a daily sentiment score |
 | 4. Data integration | `features.py` | Market features and daily sentiment merged into one dataset, aligned by trading day |
 | 5. Pre-processing | `dataset.py` | 30-day sliding windows, chronological 70/15/15 train/val/test split, scaling fitted on training data only |
-| 6. Training and tuning | `models.py`, `train.py` | LSTM and Transformer encoder (PyTorch). A grid search over model size and depth keeps the setting with the lowest validation loss |
-| 7. Evaluation | `evaluate.py` | MAE, RMSE, R² on the test period, for both models **with and without** sentiment |
+| 6. Training and tuning | `models.py`, `train.py` | LSTM and Transformer encoder (PyTorch). A grid search over model size and depth keeps the setting with the lowest validation loss. That setting is then trained from 5 random seeds and the forecasts are averaged |
+| Baselines | `baselines.py` | A naive forecast (tomorrow's close equals today's) and ridge regression on the same input windows |
+| 7. Evaluation | `evaluate.py` | MAE, RMSE, R² on the test period, **with and without** sentiment, plus skill against the naive baseline, R² on returns, directional accuracy and a Diebold-Mariano significance test |
+| Experiment | `experiment.py` | Walk-forward validation over several stocks: 5 consecutive test blocks each, tuned separately |
 | 8. Explainability | `explain.py` | SHAP (GradientExplainer): contribution of every feature to every prediction |
 | Dashboard | `app.py`, `dashboard/` | Prediction and next-day forecast, live market, news sentiment, model comparison, SHAP, and an About page. The look is defined in `dashboard/style.css` and `.streamlit/config.toml` |
 | Report figures | `plots.py` | Matplotlib charts saved as PNG files with every run and shown in the notebook |
@@ -89,7 +98,12 @@ is run again. They count toward the next trading session and are used once that 
   price (`close_today × e^return`). Metrics are reported on that price. Price features are expressed as
   returns and ratios (for example close vs SMA). This keeps the inputs on a stable scale even when a
   stock trades far above its historical range.
-- **SHAP units.** SHAP values are reported in percentage points of predicted next-day return. A
+- **High R² is not skill.** Prices move little from one day to the next, so repeating today's price already
+  gives an R² close to 1. The skill score, `1 - RMSE_model / RMSE_naive`, shows whether a model does better
+  than that: above 0 is better.
+- **Clear differences only.** Results are called better or worse only when a Diebold-Mariano test gives
+  p < 0.05 after Holm's correction for making several comparisons.
+- **SHAP units.** SHAP explains the averaged forecast. Values are reported in percentage points of predicted next-day return. A
   feature's value is summed over the 30-day input window.
 
 ## Output files
@@ -105,10 +119,13 @@ layout, it is emptied and everything is downloaded again. It has three tables:
 | File | Contents |
 |---|---|
 | `dataset.csv` | The integrated dataset: OHLCV, indicators, daily sentiment, target |
-| `predictions.csv` | Actual vs LSTM vs Transformer close over the test period |
+| `predictions.csv` | Actual, LSTM, Transformer and naive close over the test period |
 | `shap_LSTM.csv`, `shap_Transformer.csv` | Per-feature SHAP values for each test prediction and the forecast |
-| `summary.json` | Model comparison, every tuning trial, and the next-day forecast |
+| `summary.json` | Model comparison with baselines, effect of sentiment, every tuning trial, and the next-day forecast |
 | `figures/*.png` | Prediction, sentiment, model comparison and SHAP charts for reports |
+
+`artifacts/experiment/` holds the multi-stock experiment: `summary.md` (the answers), `results.csv` (metrics
+per stock, fold and model) and `predictions.csv` (every prediction).
 
 ## Limitations
 
