@@ -106,6 +106,36 @@ is run again. They count toward the next trading session and are used once that 
 - **SHAP units.** SHAP explains the averaged forecast. Values are reported in percentage points of predicted next-day return. A
   feature's value is summed over the 30-day input window.
 
+## Results
+
+From `python -m stockpred.experiment` on 23 Dec 2026: AAPL, MSFT, JPM, XOM, RELIANCE.NS, TCS.NS and
+HDFCBANK.NS, about 600 test days each, 5 walk-forward blocks and 5 random seeds.
+
+| Change in RMSE against the naive baseline (positive is worse) | With sentiment | Without sentiment |
+|---|---|---|
+| Ridge regression | +0.39% | +0.24% |
+| LSTM | +1.03% | +0.74% |
+| Transformer | +1.38% | +1.29% |
+
+- **No model beat the naive baseline**, on any of the seven stocks. Over all stocks together, both networks
+  were clearly worse than it (p < 0.01).
+- **News sentiment made no measurable difference.** The changes were +0.15% (ridge), +0.28% (LSTM) and
+  +0.10% (Transformer), none of them statistically clear.
+- **LSTM and Transformer did not differ measurably.** The LSTM had the lower error on 6 of 7 stocks, by
+  0.35% on average with sentiment, but this is not statistically clear (p = 0.18).
+
+How firm these are:
+
+- The first two hold on every check made. The LSTM results depend on one stock: on TCS.NS it did unusually
+  badly (4.7% worse than naive). Leaving that stock out, the LSTM is level with naive and clearly better than
+  the Transformer. It stays in the results, because removing a stock after seeing its numbers would bias them.
+- Transformer results are not exactly repeatable. Yahoo's prices differ by about 0.00003% between downloads, and
+  training magnifies this: a second run changed AAPL's Transformer figure from +0.86% to +0.13%. Differences
+  under about 1% on a single stock should not be read as real.
+
+R² on price was between 0.96 and 0.99 for every model, and for the naive baseline too. This agrees with the
+view that daily prices of large companies are very hard to predict from public data.
+
 ## Output files
 
 `data/market.db` holds the collected data. It is only a cache: when a new version of the code changes its
