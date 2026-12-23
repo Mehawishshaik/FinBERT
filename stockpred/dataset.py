@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 from sklearn.preprocessing import StandardScaler
 
-from .config import TARGET, TEST_FRACTION, VAL_FRACTION, WINDOW
+from .config import FOLDS, TARGET, TEST_FRACTION, VAL_FRACTION, WALK_FORWARD_FRACTION, WINDOW
 
 
 @dataclass
@@ -29,15 +29,32 @@ class SequenceData:
         return y_scaled * self.y_std + self.y_mean
 
 
-def prepare(data: pd.DataFrame, features: list[str]) -> SequenceData:
+def final_split(n: int) -> tuple[int, int, int]:
+    """Where training, validation and test end, for n samples in time order. The test period is the most recent."""
+    n_test, n_val = int(n * TEST_FRACTION), int(n * VAL_FRACTION)
+    return n - n_val - n_test, n - n_test, n
+
+
+def walk_forward_splits(n: int) -> list[tuple[int, int, int]]:
+    """Splits for walk-forward validation: FOLDS consecutive test blocks that together cover the
+    last WALK_FORWARD_FRACTION of the samples. Each block is predicted from everything before it."""
+    edges = np.linspace(n * (1 - WALK_FORWARD_FRACTION), n, FOLDS + 1).round().astype(int).tolist()
+    return [(start - int(start * VAL_FRACTION), start, end) for start, end in zip(edges, edges[1:])]
+
+
+def count_samples(data: pd.DataFrame) -> int:
+    """Number of input windows whose next-day return is known."""
+    return int(data[TARGET].iloc[WINDOW - 1 :].notna().sum())
+
+
+def prepare(data: pd.DataFrame, features: list[str], split: tuple[int, int, int] | None = None) -> SequenceData:
+    """`split` gives the sample numbers where training, validation and test end; by default the final split."""
     X = data[features].to_numpy(np.float64)
     y = data[TARGET].to_numpy(np.float64)
 
     window_ends = np.arange(WINDOW - 1, len(data))
     labelled = window_ends[~np.isnan(y[window_ends])]
-    n_test = int(len(labelled) * TEST_FRACTION)
-    n_val = int(len(labelled) * VAL_FRACTION)
-    train, val, test = np.split(labelled, [len(labelled) - n_val - n_test, len(labelled) - n_test])
+    train, val, test, _ = np.split(labelled, split or final_split(len(labelled)))
 
     # Fit scalers on training rows only, so nothing leaks from the future.
     scaler = StandardScaler().fit(X[: train[-1] + 1])

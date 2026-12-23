@@ -54,6 +54,12 @@ MARKET_FEATURES = [
 SENTIMENT_FEATURES = [
     "sentiment",      # mean FinBERT (positive - negative) of the day's headlines, 0 if none
 ]
+# The main models use all features; the second set measures how much sentiment helps.
+MAIN, REDUCED = "with sentiment", "without sentiment"
+FEATURE_SETS = {
+    MAIN: MARKET_FEATURES + SENTIMENT_FEATURES,
+    REDUCED: MARKET_FEATURES,
+}
 TARGET = "target"     # next day's log return
 
 # Feature names as shown in charts
@@ -79,6 +85,7 @@ EPOCHS = 100
 PATIENCE = 10         # early-stopping patience (epochs)
 LEARNING_RATE = 1e-3
 SEED = 42
+SEEDS = [1, 2, 3, 4, 5]  # after tuning, the chosen setting is trained once per seed and averaged
 
 # Tuning: every combination is trained and the one with the lowest validation
 # loss is kept. The test period is never used for this choice.
@@ -87,5 +94,17 @@ SEARCH_SPACE = {
     "Transformer": {"d_model": [32, 64], "layers": [1, 2]},
 }
 
+RIDGE_ALPHAS = [1.0, 10.0, 100.0, 1e3, 1e4, 1e5]  # penalty of the linear baseline, tuned the same way
+
+# Evaluation
+SIGNIFICANCE = 0.05  # p-value below which a difference is called clear
+
+# Multi-stock experiment (python -m stockpred.experiment)
+EXPERIMENT_TICKERS = ["AAPL", "MSFT", "JPM", "XOM", "RELIANCE.NS", "TCS.NS", "HDFCBANK.NS"]
+FOLDS = 5                    # consecutive test blocks in walk-forward validation
+EXPERIMENT_WORKERS = 4       # folds run at the same time; each needs a few hundred MB of memory
+WALK_FORWARD_FRACTION = 0.5  # share of the history that the test blocks cover together
+
 # Explainability
 SHAP_BACKGROUND = 100  # training windows used as the SHAP baseline
+SHAP_SAMPLES = 200     # random samples per explained prediction, shared between the seeds

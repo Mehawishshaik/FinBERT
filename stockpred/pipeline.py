@@ -3,7 +3,7 @@
 Each stage is a function, so the notebook can run them one at a time.
 Results for each ticker are written to artifacts/<TICKER>/:
     dataset.csv       merged market + indicator + sentiment dataset
-    predictions.csv   actual vs predicted close over the test period
+    predictions.csv   actual vs predicted close over the test period, with the naive baseline
     shap_<model>.csv  per-feature SHAP values (test period + next-day forecast)
     summary.json      model comparison, tuning results and next-day forecast
     figures/*.png     report charts
@@ -19,26 +19,21 @@ import numpy as np
 import pandas as pd
 
 from . import collect, db, explain, features, ingest, plots
-from .config import ARTIFACTS_DIR, HISTORY_YEARS, MARKET_FEATURES, SEARCH_SPACE, SENTIMENT_FEATURES
+from .config import ARTIFACTS_DIR, FEATURE_SETS, HISTORY_YEARS, MAIN, REDUCED, SEARCH_SPACE
 from .dataset import prepare
-from .evaluate import regression_metrics
+from .evaluate import NAIVE, compare, compare_pair, to_price, up_rate
 from .models import MODELS
-from .train import predict, tune
+from .train import fit_network, fit_ridge, predict
 
 log = logging.getLogger(__name__)
-
-# The main models use all features; the second set measures how much sentiment helps.
-MAIN = "with sentiment"
-FEATURE_SETS = {
-    MAIN: MARKET_FEATURES + SENTIMENT_FEATURES,
-    "without sentiment": MARKET_FEATURES,
-}
 
 
 @dataclass
 class Results:
     predictions: pd.DataFrame = field(default_factory=pd.DataFrame)  # actual vs predicted close, test period
-    comparison: list[dict] = field(default_factory=list)             # metrics per model and feature set
+    comparison: list[dict] = field(default_factory=list)             # metrics per model and feature set, naive first
+    sentiment_effect: dict[str, dict] = field(default_factory=dict)  # change in RMSE from adding sentiment, per model
+    up_rate: float = 0.0                                             # share of test days on which the price rose
     tuning: list[dict] = field(default_factory=list)                 # every hyperparameter setting tried
     forecast: dict[str, float] = field(default_factory=dict)         # next-day close per model
     shap: dict[str, pd.DataFrame] = field(default_factory=dict)      # per-feature SHAP values per model
@@ -61,38 +56,41 @@ def build_dataset(ticker: str, prices: pd.DataFrame, news: pd.DataFrame) -> pd.D
 
 
 def model_results(data: pd.DataFrame) -> Results:
-    """Tune, train, evaluate and explain both models, with and without sentiment."""
+    """Tune, train, evaluate and explain the models, with and without sentiment, next to
+    the naive and ridge baselines on the same test days."""
     close = data["Close"].to_numpy()
     results = Results()
+    returns, params = {}, {}  # by (model, feature set)
 
     for variant, cols in FEATURE_SETS.items():
         seq = prepare(data, cols)
-        dates = data.index[seq.test_rows + 1]
-        actual = close[seq.test_rows + 1]
-        if variant == MAIN:
-            results.predictions = pd.DataFrame({"actual": actual}, index=pd.Index(dates, name="date"))
+        dates, actual, previous = data.index[seq.test_rows + 1], close[seq.test_rows + 1], close[seq.test_rows]
 
-        for name, model_cls in MODELS.items():
+        for name in ["Ridge", *MODELS]:
             log.info("Tuning %s (%s)", name, variant)
-            tuned = tune(model_cls, seq, SEARCH_SPACE[name])
-            results.tuning += [{"model": name, "features": variant, **trial} for trial in tuned.trials]
+            fit = fit_network(MODELS[name], seq, SEARCH_SPACE[name]) if name in MODELS else fit_ridge(seq)
+            returns[name, variant], params[name, variant] = fit.test_returns, fit.params
+            results.tuning += [{"model": name, "features": variant, **trial} for trial in fit.trials]
 
-            # Models predict tomorrow's log return; convert it to a price.
-            predicted = close[seq.test_rows] * np.exp(seq.to_return(predict(tuned.model, seq.X_test)))
-            metrics = regression_metrics(actual, predicted)
-            results.comparison.append({"model": name, "features": variant, "params": tuned.params, **metrics})
-
-            if variant == MAIN:
-                results.predictions[name] = predicted
-                next_return = seq.to_return(predict(tuned.model, seq.X_latest))[0]
+            if variant == MAIN and fit.model is not None:
+                next_return = seq.to_return(predict(fit.model, seq.X_latest))[0]
                 results.forecast[name] = float(close[-1] * np.exp(next_return))
 
                 log.info("Explaining %s predictions with SHAP", name)
                 samples = np.concatenate([seq.X_test, seq.X_latest])
-                shap_pct = explain.feature_contributions(tuned.model, seq.X_train, samples) * seq.y_std * 100
+                shap_pct = explain.feature_contributions(fit.model, seq.X_train, samples) * seq.y_std * 100
                 index = pd.Index([*dates.strftime("%Y-%m-%d"), "forecast"], name="date")
                 results.shap[name] = pd.DataFrame(shap_pct, index=index, columns=cols)
 
+    predicted = {key: to_price(previous, by_seed) for key, by_seed in returns.items()}
+    results.comparison = [{**row, "params": params.get((row["model"], row["features"]), {})} for row in compare(actual, previous, returns)]
+    results.up_rate = up_rate(actual, previous)
+    results.sentiment_effect = {
+        name: compare_pair(actual, predicted[name, MAIN], predicted[name, REDUCED]) for name in ["Ridge", *MODELS]
+    }
+    results.predictions = pd.DataFrame(
+        {"actual": actual, **{name: predicted[name, MAIN] for name in MODELS}, NAIVE: previous}, index=pd.Index(dates, name="date")
+    )
     return results
 
 
@@ -116,6 +114,8 @@ def save_results(ticker: str, news_query: str, data: pd.DataFrame, results: Resu
         "last_close": float(data["Close"].iloc[-1]),
         "forecast": results.forecast,
         "comparison": results.comparison,
+        "sentiment_effect": results.sentiment_effect,
+        "up_rate": results.up_rate,
         "tuning": results.tuning,
     }
     (out / "summary.json").write_text(json.dumps(summary, indent=2))

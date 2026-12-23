@@ -2,8 +2,11 @@
 
 import pandas as pd
 import pytest
+import torch
 
 from stockpred import collect, db, sentiment
+
+torch.set_num_threads(1)  # fastest for networks this small, and leaves the other cores free
 
 
 @pytest.fixture(autouse=True)
