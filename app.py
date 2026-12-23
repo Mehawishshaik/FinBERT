@@ -148,12 +148,11 @@ with st.sidebar:
             help="Words to search Google News for. Leave empty to use the company's name. Put an exact phrase in double quotes.",
         )
         today = date.today()
-        first, last = st.columns(2)
-        range_start = first.date_input(
+        range_start = st.date_input(
             "From", today - timedelta(days=round(365.25 * HISTORY_YEARS)), min_value=date(2005, 1, 1), max_value=today,
             help=f"The range must cover at least {MIN_HISTORY_DAYS} days, so that enough remain for testing.",
         )
-        range_end = last.date_input("To", today, min_value=date(2005, 1, 1), max_value=today)
+        range_end = st.date_input("To", today, min_value=date(2005, 1, 1), max_value=today)
         submitted = st.form_submit_button("Run analysis", type="primary", width="stretch")
     st.html(f'<div class="fx-side-foot">{about.DEPARTMENT}<br>{about.COLLEGE}</div>')
 

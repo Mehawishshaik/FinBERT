@@ -7,31 +7,9 @@ from datetime import date
 import pandas as pd
 import pytest
 
-from stockpred import collect, db, explain, pipeline, saved, train
+from stockpred import collect, db, pipeline, saved
 from stockpred.config import MARKET_FEATURES
 from stockpred.dataset import require_enough_days, walk_forward_splits
-from tests.synthetic import prices_and_news
-
-
-@pytest.fixture
-def market(monkeypatch, tmp_path):
-    """A synthetic stock behind the real pipeline, with small training settings."""
-    prices, _ = prices_and_news(days=560)
-
-    def fetch_prices(ticker, start, end, now=None):
-        return prices.loc[str(start) : str(end)]
-
-    monkeypatch.setattr(collect, "fetch_prices", fetch_prices)
-    monkeypatch.setattr(collect, "_search", lambda q, retries=3: [("Wed, 05 Jul 2023 14:00:00 GMT", "Good news")])
-    monkeypatch.setattr(collect, "company_name", lambda ticker: "Test")
-    for module in (pipeline, saved):
-        monkeypatch.setattr(module, "ARTIFACTS_DIR", tmp_path)
-    monkeypatch.setattr(pipeline, "SEARCH_SPACE", {"LSTM": {"hidden": [4], "layers": [1]}, "Transformer": {"d_model": [8], "layers": [1]}})
-    monkeypatch.setattr(train, "SEEDS", [1, 2])
-    monkeypatch.setattr(train, "EPOCHS", 2)
-    monkeypatch.setattr(explain, "SHAP_SAMPLES", 4)
-    return prices
-
 
 START, END = date(2022, 1, 3), date(2024, 2, 20)
 
