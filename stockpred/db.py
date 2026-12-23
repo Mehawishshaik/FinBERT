@@ -7,14 +7,15 @@ from datetime import date, datetime
 
 import pandas as pd
 
-from .config import DB_PATH, NEWS_TIMEZONE
+from .config import DB_PATH, MARKET_FEATURES, NEWS_TIMEZONE, SENTIMENT_FEATURES
 
 log = logging.getLogger(__name__)
 
-# The database is only a cache of downloaded data. When its layout changes, raise this number:
-# the old tables are then dropped and everything is collected again.
+# The database is a cache of downloaded data, plus a copy of each run's results. When an existing
+# table changes, raise this number: the old tables are then dropped and everything is collected again.
 SCHEMA_VERSION = 2
-SCHEMA = """
+FEATURE_COLUMNS = MARKET_FEATURES + SENTIMENT_FEATURES
+SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS prices (
     ticker TEXT NOT NULL,
     date   TEXT NOT NULL,               -- YYYY-MM-DD
@@ -37,6 +38,21 @@ CREATE TABLE IF NOT EXISTS news_weeks (  -- weeks already collected for each sea
     fetched_on TEXT NOT NULL,           -- when it was last collected
     PRIMARY KEY (ticker, query, week)
 );
+CREATE TABLE IF NOT EXISTS features (    -- technical indicators and daily sentiment of the last run
+    ticker TEXT NOT NULL,
+    date   TEXT NOT NULL,
+    {", ".join(f'"{name}" REAL' for name in FEATURE_COLUMNS)},
+    PRIMARY KEY (ticker, date)
+);
+CREATE TABLE IF NOT EXISTS model_results (  -- test metrics of every run
+    ticker   TEXT NOT NULL,
+    run_at   TEXT NOT NULL,             -- UTC, YYYY-MM-DD HH:MM:SS
+    model    TEXT NOT NULL,
+    features TEXT NOT NULL,             -- with sentiment, without sentiment, or none
+    mae REAL, rmse REAL, r2 REAL, r2_return REAL, direction REAL, skill REAL,
+    forecast REAL,                      -- next-day close, for the models shown on the dashboard
+    PRIMARY KEY (ticker, run_at, model, features)
+);
 """
 
 PRICE_COLUMNS = ["Open", "High", "Low", "Close", "Volume"]
@@ -51,7 +67,8 @@ def connect() -> sqlite3.Connection:
         old = [name for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
         if old:
             log.warning("The database layout has changed; all prices and headlines will be downloaded again")
-        conn.executescript("".join(f"DROP TABLE {name};" for name in old) + SCHEMA + f"PRAGMA user_version = {SCHEMA_VERSION};")
+        conn.executescript("".join(f"DROP TABLE {name};" for name in old) + f"PRAGMA user_version = {SCHEMA_VERSION};")
+    conn.executescript(SCHEMA)
     return conn
 
 
@@ -121,3 +138,23 @@ def save_news_weeks(ticker: str, query: str, weeks: list[date], fetched_on: date
     rows = [(ticker, query, week.isoformat(), fetched_on.isoformat()) for week in weeks]
     with closing(connect()) as conn, conn:
         conn.executemany("INSERT OR REPLACE INTO news_weeks VALUES (?, ?, ?, ?)", rows)
+
+
+def save_features(ticker: str, data: pd.DataFrame) -> None:
+    """Replace a stock's technical indicators and daily sentiment."""
+    rows = [(ticker, day.strftime("%Y-%m-%d"), *values) for day, *values in data[FEATURE_COLUMNS].astype(float).itertuples()]
+    with closing(connect()) as conn, conn:
+        conn.execute("DELETE FROM features WHERE ticker = ?", (ticker,))
+        conn.executemany(f"INSERT INTO features VALUES ({', '.join('?' * (len(FEATURE_COLUMNS) + 2))})", rows)
+
+
+def save_model_results(ticker: str, run_at: datetime | pd.Timestamp, comparison: list[dict], forecast: dict[str, float], main: str) -> None:
+    """Add one run's test metrics. `main` names the feature set that the forecasts come from."""
+    metrics = ["MAE", "RMSE", "R2", "R2_return", "Direction", "Skill"]
+    rows = [
+        (ticker, _utc_text(run_at), row["model"], row["features"], *(row[name] for name in metrics),
+         forecast.get(row["model"]) if row["features"] == main else None)
+        for row in comparison
+    ]
+    with closing(connect()) as conn, conn:
+        conn.executemany(f"INSERT OR REPLACE INTO model_results VALUES ({', '.join('?' * 11)})", rows)

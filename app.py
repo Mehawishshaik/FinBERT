@@ -6,6 +6,7 @@ news sentiment, model comparison and SHAP explanations.
 
 import json
 import logging
+from datetime import date, timedelta
 from html import escape
 
 import pandas as pd
@@ -14,7 +15,7 @@ import streamlit as st
 from dashboard import about, charts, ui
 from dashboard.ui import day, pct, short_day
 from stockpred import db, evaluate, ingest
-from stockpred.config import ARTIFACTS_DIR, HISTORY_YEARS, LIVE_REFRESH_SECONDS, MAX_MISSING_NEWS, SEEDS, SIGNIFICANCE
+from stockpred.config import ARTIFACTS_DIR, HISTORY_YEARS, LIVE_REFRESH_SECONDS, MAX_MISSING_NEWS, MIN_HISTORY_DAYS, SEEDS, SIGNIFICANCE
 from stockpred.models import MODELS
 from stockpred.pipeline import run
 
@@ -35,14 +36,14 @@ class StatusHandler(logging.Handler):
         self.status.write(record.getMessage())
 
 
-def run_pipeline(ticker: str, years: int, query: str | None) -> bool:
+def run_pipeline(ticker: str, start: date, end: date, query: str | None) -> bool:
     logger = logging.getLogger("stockpred")
     logger.setLevel(logging.INFO)
     with st.status(f"Analysing {ticker}. This takes a few minutes.", expanded=True) as status:
         handler = StatusHandler(status)
         logger.addHandler(handler)
         try:
-            run(ticker, years=years, news_query=query)
+            run(ticker, news_query=query, start=start, end=end)
             status.update(label=f"{ticker} analysed", state="complete", expanded=False)
             return True
         except Exception as exc:
@@ -146,13 +147,21 @@ with st.sidebar:
             "News search (optional)", placeholder="Company name",
             help="Words to search Google News for. Leave empty to use the company's name. Put an exact phrase in double quotes.",
         )
-        years = st.slider("Years of history", 2, 10, HISTORY_YEARS)
+        today = date.today()
+        first, last = st.columns(2)
+        range_start = first.date_input(
+            "From", today - timedelta(days=round(365.25 * HISTORY_YEARS)), min_value=date(2005, 1, 1), max_value=today,
+            help=f"The range must cover at least {MIN_HISTORY_DAYS} days, so that enough remain for testing.",
+        )
+        range_end = last.date_input("To", today, min_value=date(2005, 1, 1), max_value=today)
         submitted = st.form_submit_button("Run analysis", type="primary", width="stretch")
     st.html(f'<div class="fx-side-foot">{about.DEPARTMENT}<br>{about.COLLEGE}</div>')
 
 if submitted and new_ticker.strip():
     ticker = new_ticker.strip().upper()
-    if run_pipeline(ticker, years, new_query.strip() or None):
+    if (range_end - range_start).days < MIN_HISTORY_DAYS:
+        st.error(f"Choose a longer date range: at least {MIN_HISTORY_DAYS} days (about two years) between From and To.")
+    elif run_pipeline(ticker, range_start, range_end, new_query.strip() or None):
         st.session_state["ticker"] = ticker
 
 analysed = sorted(p.name for p in ARTIFACTS_DIR.glob("*") if (p / "summary.json").exists())

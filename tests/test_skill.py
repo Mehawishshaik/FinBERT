@@ -1,13 +1,13 @@
 """The evaluation must tell a stock with nothing to learn from one with a real signal."""
 
-import numpy as np
 import pandas as pd
 import pytest
 import torch
 
 from stockpred import evaluate, experiment, explain, features, pipeline, train
-from stockpred.config import US
+from stockpred.config import US, WARMUP_ROWS
 from stockpred.models import MODELS
+from tests.synthetic import prices_and_news
 
 
 @pytest.fixture(autouse=True)
@@ -22,22 +22,8 @@ def quick(monkeypatch):
 
 
 def stock(signal: float, days: int = 600, seed: int = 0) -> pd.DataFrame:
-    """A synthetic stock. Each day's return is random, plus `signal` times the previous day's
-    news sentiment: with signal 0 it is a pure random walk."""
-    rng = np.random.default_rng(seed)
-    index = pd.bdate_range("2022-01-03", periods=days, name="date")
-    sentiment = rng.uniform(-1, 1, days)
-    returns = rng.normal(0, 0.01, days)
-    returns[1:] += signal * sentiment[:-1]
-    close = 100 * np.exp(returns.cumsum())
-    prices = pd.DataFrame(
-        {"Open": close * np.exp(rng.normal(0, 0.003, days)), "High": close * 1.01, "Low": close * 0.99, "Close": close,
-         "Volume": rng.uniform(1e6, 2e6, days)}, index=index,
-    )
-    news = pd.DataFrame({
-        "published": (index + pd.Timedelta(hours=12)).tz_localize(US.timezone).tz_convert("UTC"),
-        "positive": (1 + sentiment) / 2, "negative": (1 - sentiment) / 2,
-    })
+    """A synthetic stock with `days` days left after the indicator warm-up."""
+    prices, news = prices_and_news(signal, days + WARMUP_ROWS, seed)
     return features.build_dataset(prices, features.daily_sentiment(news, prices.index, US))
 
 

@@ -6,6 +6,7 @@ Results for each ticker are written to artifacts/<TICKER>/:
     predictions.csv   actual vs predicted close over the test period, with the naive baseline
     shap_<model>.csv  per-feature SHAP values (test period + next-day forecast)
     summary.json      model comparison, tuning results and next-day forecast
+    models.pt/.json   trained networks with their scaling and settings (see saved.py)
     figures/*.png     report charts
 """
 
@@ -18,12 +19,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import collect, db, explain, features, ingest, plots
+from . import collect, db, explain, features, ingest, plots, saved
 from .config import ARTIFACTS_DIR, FEATURE_SETS, HISTORY_YEARS, MAIN, REDUCED, SEARCH_SPACE
-from .dataset import prepare
+from .dataset import SequenceData, prepare, require_enough_days
 from .evaluate import NAIVE, compare, compare_pair, to_price, up_rate
 from .models import MODELS
-from .train import fit_network, fit_ridge, predict
+from .train import Ensemble, fit_network, fit_ridge, predict
 
 log = logging.getLogger(__name__)
 
@@ -37,16 +38,30 @@ class Results:
     tuning: list[dict] = field(default_factory=list)                 # every hyperparameter setting tried
     forecast: dict[str, float] = field(default_factory=dict)         # next-day close per model
     shap: dict[str, pd.DataFrame] = field(default_factory=dict)      # per-feature SHAP values per model
+    networks: dict[str, Ensemble] = field(default_factory=dict)      # trained models behind the forecast
+    params: dict[str, dict] = field(default_factory=dict)            # their tuned settings
+    seq: SequenceData | None = None                                  # their input data and scaling
 
 
-def collect_data(ticker: str, years: int = HISTORY_YEARS, news_query: str | None = None) -> tuple[pd.DataFrame, pd.DataFrame, str]:
-    """Update the database for this stock, then read back prices, scored headlines and the news query used."""
+def collect_data(
+    ticker: str, years: int = HISTORY_YEARS, news_query: str | None = None, start: date | None = None, end: date | None = None
+) -> tuple[pd.DataFrame, pd.DataFrame, str]:
+    """Update the database for this stock, then read back prices, scored headlines and the news query used.
+
+    The period is start to end. By default it ends today and covers `years` years.
+    """
     ticker = ticker.upper()
-    end = date.today()
-    start = end - timedelta(days=round(365.25 * years))
+    end = min(end or date.today(), date.today())
+    start = start or end - timedelta(days=round(365.25 * years))
+    if start >= end:
+        raise ValueError(f"The start date ({start}) must be before the end date ({end})")
+
+    ingest.update_prices(ticker, start, end)
+    prices = db.load_prices(ticker, start)
+    require_enough_days(len(prices))  # before the slow part
     query = news_query or collect.default_news_query(ticker)
-    ingest.update(ticker, query, start, end)
-    return db.load_prices(ticker, start), db.load_news(ticker, query, start), query
+    ingest.update_news(ticker, query, start, end)
+    return prices, db.load_news(ticker, query, start), query
 
 
 def build_dataset(ticker: str, prices: pd.DataFrame, news: pd.DataFrame) -> pd.DataFrame:
@@ -73,6 +88,7 @@ def model_results(data: pd.DataFrame) -> Results:
             results.tuning += [{"model": name, "features": variant, **trial} for trial in fit.trials]
 
             if variant == MAIN and fit.model is not None:
+                results.networks[name], results.params[name], results.seq = fit.model, fit.params, seq
                 next_return = seq.to_return(predict(fit.model, seq.X_latest))[0]
                 results.forecast[name] = float(close[-1] * np.exp(next_return))
 
@@ -95,7 +111,8 @@ def model_results(data: pd.DataFrame) -> Results:
 
 
 def save_results(ticker: str, news_query: str, data: pd.DataFrame, results: Results) -> Path:
-    out = ARTIFACTS_DIR / ticker.upper()
+    ticker = ticker.upper()
+    out = ARTIFACTS_DIR / ticker
     (out / "figures").mkdir(parents=True, exist_ok=True)
 
     data.to_csv(out / "dataset.csv")
@@ -103,9 +120,13 @@ def save_results(ticker: str, news_query: str, data: pd.DataFrame, results: Resu
     for name, values in results.shap.items():
         values.to_csv(out / f"shap_{name}.csv")
 
-    missing, weeks = ingest.missing_weeks(ticker.upper(), news_query, data.index[0].date(), data.index[-1].date())
+    saved.save_models(out, results.networks, results.params, results.seq)
+    db.save_features(ticker, data)
+    db.save_model_results(ticker, pd.Timestamp.now(tz="UTC"), results.comparison, results.forecast, MAIN)
+
+    missing, weeks = ingest.missing_weeks(ticker, news_query, data.index[0].date(), data.index[-1].date())
     summary = {
-        "ticker": ticker.upper(),
+        "ticker": ticker,
         "news_query": news_query,
         "news_weeks": weeks,
         "news_weeks_missing": missing,
@@ -131,8 +152,10 @@ def save_results(ticker: str, news_query: str, data: pd.DataFrame, results: Resu
     return out
 
 
-def run(ticker: str, years: int = HISTORY_YEARS, news_query: str | None = None) -> Path:
-    prices, news, query = collect_data(ticker, years, news_query)
+def run(
+    ticker: str, years: int = HISTORY_YEARS, news_query: str | None = None, start: date | None = None, end: date | None = None
+) -> Path:
+    prices, news, query = collect_data(ticker, years, news_query, start, end)
     log.info("Building features from %d trading days and %d headlines", len(prices), len(news))
     data = build_dataset(ticker, prices, news)
     results = model_results(data)

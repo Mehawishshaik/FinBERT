@@ -35,7 +35,7 @@ from .config import (
     SEEDS,
     SIGNIFICANCE,
 )
-from .dataset import count_samples, prepare, walk_forward_splits
+from .dataset import count_samples, prepare, require_enough_days, walk_forward_splits
 from .evaluate import NAIVE, compare, compare_pair, diebold_mariano, holm, to_price
 from .models import MODELS
 from .train import fit_network, fit_ridge
@@ -231,6 +231,7 @@ def run(tickers: list[str], years: int = HISTORY_YEARS, workers: int = EXPERIMEN
     datasets = {}
     for ticker in tickers:
         prices, news, _ = pipeline.collect_data(ticker, years)
+        require_enough_days(len(prices), walk_forward_splits)
         datasets[ticker.upper()] = pipeline.build_dataset(ticker, prices, news)
 
     log.info("Running %d folds for each of %d stocks, %d at a time", FOLDS, len(datasets), workers)

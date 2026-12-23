@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 from sklearn.preprocessing import StandardScaler
 
-from .config import FOLDS, TARGET, TEST_FRACTION, VAL_FRACTION, WALK_FORWARD_FRACTION, WINDOW
+from .config import FOLDS, MIN_TEST_DAYS, TARGET, TEST_FRACTION, VAL_FRACTION, WALK_FORWARD_FRACTION, WARMUP_ROWS, WINDOW
 
 
 @dataclass
@@ -21,6 +21,8 @@ class SequenceData:
     y_test: np.ndarray
     X_latest: np.ndarray    # the most recent window, used for the next-day forecast
     test_rows: np.ndarray   # dataset row of the last day in each test window
+    x_mean: np.ndarray      # scaling of the features, fitted on the training rows
+    x_std: np.ndarray
     y_mean: float
     y_std: float
 
@@ -40,6 +42,22 @@ def walk_forward_splits(n: int) -> list[tuple[int, int, int]]:
     last WALK_FORWARD_FRACTION of the samples. Each block is predicted from everything before it."""
     edges = np.linspace(n * (1 - WALK_FORWARD_FRACTION), n, FOLDS + 1).round().astype(int).tolist()
     return [(start - int(start * VAL_FRACTION), start, end) for start, end in zip(edges, edges[1:])]
+
+
+def require_enough_days(trading_days: int, splits=None) -> None:
+    """Stop with a clear message if a test period would be too short to mean anything.
+
+    `trading_days` counts days with prices, before the warm-up rows are left out. `splits`
+    turns a number of samples into (train end, validation end, test end) tuples.
+    """
+    splits = splits or (lambda n: [final_split(n)])
+    samples = max(trading_days - WARMUP_ROWS - WINDOW, 0)
+    shortest = min(end - start for _, start, end in splits(samples))
+    if shortest < MIN_TEST_DAYS:
+        raise ValueError(
+            f"Not enough history: {trading_days} trading days leave a test period of {shortest} days, "
+            f"and at least {MIN_TEST_DAYS} are needed. Choose a longer date range."
+        )
 
 
 def count_samples(data: pd.DataFrame) -> int:
@@ -73,5 +91,6 @@ def prepare(data: pd.DataFrame, features: list[str], split: tuple[int, int, int]
         X_test=take(test), y_test=y_scaled[test],
         X_latest=take(window_ends[-1:]),
         test_rows=test,
+        x_mean=scaler.mean_, x_std=scaler.scale_,
         y_mean=float(y_mean), y_std=float(y_std),
     )

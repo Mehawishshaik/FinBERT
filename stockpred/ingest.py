@@ -11,11 +11,9 @@ from .config import MAX_MISSING_NEWS, NEWS_WINDOW_DAYS
 log = logging.getLogger(__name__)
 
 
-def update(ticker: str, query: str, start: date, end: date) -> None:
-    """Bring one stock's prices and headlines in the database up to date."""
+def update_prices(ticker: str, start: date, end: date) -> None:
     log.info("Downloading %s prices from %s to %s", ticker, start, end)
     db.save_prices(ticker, collect.fetch_prices(ticker, start, end))
-    update_news(ticker, query, start, end)
 
 
 def update_news(ticker: str, query: str, start: date, end: date, today: date | None = None) -> None:

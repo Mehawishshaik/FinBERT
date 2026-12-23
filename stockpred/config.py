@@ -10,6 +10,7 @@ DB_PATH = ROOT / "data" / "market.db"   # collected prices and scored headlines
 
 # Data collection
 HISTORY_YEARS = 5
+MIN_HISTORY_DAYS = 750  # calendar days: enough for the warm-up, one window and MIN_TEST_DAYS
 NEWS_WINDOW_DAYS = 7  # Google News is queried one week at a time to reach older headlines
 NEWS_TIMEZONE = "America/Los_Angeles"  # Google News dates older headlines by the day here, without a time
 MAX_MISSING_NEWS = 0.10  # warn when more than this share of the weeks could not be collected
@@ -48,6 +49,7 @@ MARKET_FEATURES = [
     "close_vs_sma",   # Close / 20-day SMA - 1
     "close_vs_ema",   # Close / 20-day EMA - 1
 ]
+WARMUP_ROWS = 60  # first rows left out while MACD, a long moving average, settles
 # Headline counts are deliberately not a feature: Google News keeps far more
 # headlines for recent weeks than for past years, so counts would mostly reflect
 # the age of the data rather than the market.
@@ -80,6 +82,7 @@ FEATURE_LABELS = {
 WINDOW = 30           # trading days of history fed to the models
 VAL_FRACTION = 0.15
 TEST_FRACTION = 0.15
+MIN_TEST_DAYS = 60    # with fewer, the test errors say little
 BATCH_SIZE = 32
 EPOCHS = 100
 PATIENCE = 10         # early-stopping patience (epochs)

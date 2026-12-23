@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from .config import MARKET_FEATURES, NEWS_TIMEZONE, SENTIMENT_FEATURES, TARGET, Exchange
+from .config import MARKET_FEATURES, NEWS_TIMEZONE, SENTIMENT_FEATURES, TARGET, WARMUP_ROWS, Exchange
 
 
 def technical_indicators(prices: pd.DataFrame) -> pd.DataFrame:
@@ -72,10 +72,11 @@ def _latest_possible_time(published: pd.Series) -> pd.Series:
 def build_dataset(prices: pd.DataFrame, sentiment: pd.Series) -> pd.DataFrame:
     """One row per trading day: OHLCV, indicators, sentiment and the next-day target.
 
-    The last row has no target; it is the input for the next-day forecast.
+    The last row has no target; it is the input for the next-day forecast. The first
+    WARMUP_ROWS are left out, because the indicators have not settled there yet.
     """
     data = prices.join(technical_indicators(prices)).join(sentiment)
     features = MARKET_FEATURES + SENTIMENT_FEATURES
     data[features] = data[features].replace([np.inf, -np.inf], np.nan).ffill()
     data[TARGET] = data["return"].shift(-1)
-    return data.dropna(subset=features)  # drops the indicator warm-up rows
+    return data.iloc[WARMUP_ROWS:].dropna(subset=features)
